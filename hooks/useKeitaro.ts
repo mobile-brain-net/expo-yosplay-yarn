@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTokenParams } from "./useTokenParams";
 import { reportKeitaroError } from "../lib/telegram";
+import { readWebViewUserAgent } from "./WebViewUserAgentProbe";
 
 type KeitResult = {
   status: "checking" | "quiet" | "money" | "error";
@@ -14,9 +15,9 @@ export const useKeitStatus = (): KeitResult => {
   });
   const { token, firstDownloadDate, isFirstDownload, isLoading } =
     useTokenParams();
+
   useEffect(() => {
     if (isLoading || !token || !firstDownloadDate) {
-      setResult({ status: "checking", url: null });
       return;
     }
 
@@ -26,14 +27,22 @@ export const useKeitStatus = (): KeitResult => {
       const fetchUrl = `${keitaroUrl}${sep}cv=r_and_r_1.3&external_id=${firstDownloadDate}&creative_id=${token}${
         isFirstDownload ? "&ud=1" : ""
       }`;
+      const userAgent = await readWebViewUserAgent();
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
 
       try {
         const response = await fetch(fetchUrl, {
           method: "GET",
-          headers: { "Content-Type": "text/html" },
+          headers: {
+            "Content-Type": "text/html",
+            ...(userAgent ? { "User-Agent": userAgent } : {}),
+          },
           mode: "cors",
           credentials: "omit",
           cache: "no-cache",
+          signal: controller.signal,
         });
 
         const bodyText = await response.text();
@@ -51,11 +60,16 @@ export const useKeitStatus = (): KeitResult => {
           firstDownloadDate: firstDownloadDate || "N/A",
         });
         setResult({ status: "error", url: null });
+      } finally {
+        clearTimeout(timeout);
       }
     };
 
     checkStatus();
   }, [token, firstDownloadDate, isFirstDownload, isLoading]);
 
+  if (isLoading || !token || !firstDownloadDate) {
+    return { status: "checking", url: null };
+  }
   return result;
 };

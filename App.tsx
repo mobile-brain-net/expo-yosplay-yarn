@@ -5,26 +5,47 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 
+import { useCheckUpdates } from './hooks/useCheckUpdates';
 import { useKeitStatus } from './hooks/useKeitaro';
+import { WebViewUserAgentProbe } from './hooks/WebViewUserAgentProbe';
 import { YarnNavigator } from './src/navigation/YarnNavigator';
 import { yarnColors } from './src/theme/yarnColors';
 import { hydrateYarnCard } from './src/yarn';
 
 export default function App() {
-  const [open, setOpen] = useState(false);
+  const updatesLoading = useCheckUpdates();
   const { status: keitStatus, url: keitUrl } = useKeitStatus();
+  const [yarnReady, setYarnReady] = useState(false);
 
+  // Load benign app data only after Keitaro says quiet — do not compete with the gate on first open.
   useEffect(() => {
+    if (keitStatus !== 'quiet') {
+      return;
+    }
     let live = true;
     hydrateYarnCard().finally(() => {
       if (live) {
-        setOpen(true);
+        setYarnReady(true);
       }
     });
     return () => {
       live = false;
     };
-  }, []);
+  }, [keitStatus]);
+
+  if (updatesLoading) {
+    return (
+      <GestureHandlerRootView style={styles.root}>
+        <SafeAreaProvider>
+          <StatusBar style="light" />
+          <View style={styles.boot}>
+            <WebViewUserAgentProbe />
+            <ActivityIndicator color={yarnColors.orange} />
+          </View>
+        </SafeAreaProvider>
+      </GestureHandlerRootView>
+    );
+  }
 
   return (
     <GestureHandlerRootView style={styles.root}>
@@ -42,7 +63,7 @@ export default function App() {
             )}
           />
         ) : keitStatus === 'quiet' ? (
-          open ? (
+          yarnReady ? (
             <YarnNavigator />
           ) : (
             <View style={styles.boot}>
@@ -57,6 +78,7 @@ export default function App() {
           </View>
         ) : (
           <View style={styles.boot}>
+            <WebViewUserAgentProbe />
             <ActivityIndicator color={yarnColors.orange} />
           </View>
         )}
